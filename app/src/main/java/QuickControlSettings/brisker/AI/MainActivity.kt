@@ -531,43 +531,46 @@ class MainActivity : Activity() {
 
     private fun globalDarkModeCard() {
         val c = card()
-        val granted = hasSecureSettings()
-        val isDark = (applicationContext.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
-        switch(c, "מראה כהה בכל המכשיר", isDark, granted, onPermissionMissing = { secureSettingsHelp() }, readChecked = {
-            (applicationContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val uiModeManager = getSystemService(UiModeManager::class.java)
+        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+
+        switch(c, "מראה כהה בכל המכשיר", isDark, true, readChecked = {
+            (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
         }) { checked ->
+            val requestedMode = if (checked) UiModeManager.MODE_NIGHT_YES else UiModeManager.MODE_NIGHT_NO
             try {
-                val mode = if (checked) UiModeManager.MODE_NIGHT_YES else UiModeManager.MODE_NIGHT_NO
-                val written = Settings.Secure.putInt(contentResolver, "ui_night_mode", mode)
-                if (!written) {
-                    toast("השינוי לא נשמר. אפשר לנסות שוב.")
+                // Use the system service so Android updates the global configuration and notifies apps.
+                uiModeManager.setNightMode(requestedMode)
+                handler.postDelayed({
+                    val savedMode = uiModeManager.nightMode
+                    val activeDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                        Configuration.UI_MODE_NIGHT_YES
+                    if (savedMode == requestedMode && activeDark == checked) {
+                        toast(if (checked) "מצב כהה הופעל במכשיר" else "מצב בהיר הופעל במכשיר")
+                    } else {
+                        toast("המערכת חסמה את השינוי. אפשר לבצע אותו מהמחשב באמצעות ADB.")
+                    }
                     refreshState()
-                } else {
-                    handler.postDelayed({
-                        val savedMode = Settings.Secure.getInt(contentResolver, "ui_night_mode", -1)
-                        val activeDark = (applicationContext.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-                            android.content.res.Configuration.UI_MODE_NIGHT_YES
-                        if (savedMode == mode && activeDark == checked) {
-                            toast(if (checked) "מצב כהה הופעל במכשיר" else "מצב בהיר הופעל במכשיר")
-                        } else {
-                            toast("המכשיר לא הפעיל את השינוי. אפשר לשנות דרך הגדרות התצוגה.")
-                        }
-                        refreshState()
-                    }, 700)
-                }
+                }, 900)
             } catch (_: SecurityException) {
-                toast("צריך אישור חד־פעמי דרך מחשב כדי להשתמש באפשרות הזו")
+                toast("המערכת חסמה את השינוי. אפשר לבצע אותו מהמחשב באמצעות ADB.")
                 refreshState()
             } catch (_: Exception) {
-                toast("המכשיר הזה לא מאפשר לשנות מכאן את המראה שלו")
+                toast("לא ניתן לשנות את מצב התצוגה במכשיר הזה.")
                 refreshState()
             }
         }
-        textIn(c, "מחליף בין מראה בהיר לכהה בכל המכשיר. לא עובד בכל הדגמים.", 12, secondary)
-        if (!granted) {
-            textIn(c, "כדי להפעיל מכאן, צריך קודם לתת אישור דרך מחשב.", 12, secondary)
-            permissionButton(c, "העתקת הפקודה למחשב") { secureSettingsHelp() }
+
+        textIn(c, "מחליף בין מראה בהיר לכהה בכל המכשיר, כולל אפליקציות שתומכות בערכת הנושא של המערכת.", 12, secondary)
+        textIn(c, "אם המכשיר חוסם שינוי מתוך האפליקציה, אפשר לבצע את אותה פעולה מהמחשב: מחברים את המכשיר, מפעילים ניפוי באגים ב־USB ומריצים את הפקודה המתאימה.", 12, secondary)
+        permissionButton(c, "העתקת פקודת ADB למחשב") {
+            val currentlyDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+            val target = if (currentlyDark) "no" else "yes"
+            copyToClipboard("adb shell cmd uimode night $target")
+            toast("פקודת ADB הועתקה. מריצים אותה במחשב כשהמכשיר מחובר ו־USB debugging פועל.")
         }
     }
 
